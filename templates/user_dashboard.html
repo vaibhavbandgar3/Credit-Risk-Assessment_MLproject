@@ -1,0 +1,697 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Cradix{% endblock %}
+
+{% block navbar %}
+<nav class="navbar navbar-expand-lg navbar-cradix sticky-top">
+  <div class="container">
+    <a href="/" class="brand-logo">
+      <div class="brand-icon">C</div>
+      <div class="brand-text">
+        <span class="brand-name">Cradix</span>
+        <span class="brand-tagline">Credit decoded. Decisions explained.</span>
+      </div>
+    </a>
+    <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navMain">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+    <div class="collapse navbar-collapse" id="navMain">
+      <ul class="navbar-nav ms-auto align-items-center gap-2">
+        <li class="nav-item"><span class="nav-link fs-xs">{{ user.get('account_number','') }}</span></li>
+        <li class="nav-item">
+          <a class="nav-link profile-nav-btn" href="{{ url_for('profile') }}" title="My Profile">
+            <span class="profile-avatar-sm">{{ user.get('name','U')[0]|upper }}</span>
+            <span class="d-none d-md-inline">{{ user.get('name','User') }}</span>
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link" href="{{ url_for('logout') }}">Logout</a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</nav>
+{% endblock %}
+
+{% block content %}
+<div class="container dashboard-container">
+
+  <!-- ═══ Stats Row ═══ -->
+  <div class="row g-3 mb-4">
+    <div class="col-md-3 col-6">
+      <div class="stat-card">
+        <div class="stat-label">Balance</div>
+        <div class="stat-value green">₹{{ "{:,.2f}".format(user.get('user_balance', 0)|float) }}</div>
+      </div>
+    </div>
+    <div class="col-md-3 col-6">
+      <div class="stat-card">
+        <div class="stat-label">KYC Status</div>
+        {% set kyc_st = user.get('kyc_status', 'not_submitted') %}
+        <div class="stat-value {% if kyc_st == 'verified' %}green{% elif kyc_st == 'pending' %}amber{% endif %}">
+          {{ kyc_st|replace('_',' ')|title }}
+        </div>
+      </div>
+    </div>
+    <div class="col-md-3 col-6">
+      <div class="stat-card">
+        <div class="stat-label">Active Loans</div>
+        {% set active_count = [] %}
+        {% for l in loans %}{% if l.get('loan_details',{}).get('status') in ['active','overdue'] %}{% if active_count.append(1) %}{% endif %}{% endif %}{% endfor %}
+        <div class="stat-value">{{ active_count|length }}</div>
+      </div>
+    </div>
+    <div class="col-md-3 col-6">
+      <div class="stat-card">
+        <div class="stat-label">Notifications</div>
+        <div class="stat-value amber">{{ unread_count }}</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ Tab Navigation ═══ -->
+  <ul class="nav nav-pills-cx flex-wrap gap-2 mb-4" role="tablist">
+    <li><a class="nav-link active" data-bs-toggle="pill" href="#kyc">🔐 KYC</a></li>
+    <li><a class="nav-link" data-bs-toggle="pill" href="#transfer">💸 Send Money</a></li>
+    <li><a class="nav-link" data-bs-toggle="pill" href="#apply">📋 Apply Loan</a></li>
+    <li><a class="nav-link" data-bs-toggle="pill" href="#myloans">💳 My Loans</a></li>
+    <li><a class="nav-link" data-bs-toggle="pill" href="#history">📊 Transactions</a></li>
+    <li><a class="nav-link" data-bs-toggle="pill" href="#notifications">🔔 Notifications
+      {% if unread_count > 0 %}<span class="badge-notif" id="notifBadge">{{ unread_count }}</span>{% endif %}
+    </a></li>
+  </ul>
+
+  <div class="tab-content">
+
+    <!-- ═══ KYC TAB ═══ -->
+    <div class="tab-pane fade show active" id="kyc">
+      <div class="card-cx">
+        <div class="card-title-cx">
+          <span class="icon">🔐</span>
+          KYC Verification
+        </div>
+
+        {% set kyc_status = user.get('kyc_status', 'not_submitted') %}
+        {% if kyc_status == 'verified' %}
+          <div class="result-box result-approved">
+            <strong>✓ KYC Verified</strong>
+            <p class="mb-0 mt-1 fs-sm text-muted-cx">Your identity has been verified. You can now apply for loans.</p>
+          </div>
+        {% elif kyc_status == 'pending' %}
+          <div class="result-box">
+            <strong>⏳ KYC Under Review</strong>
+            <p class="mb-0 mt-1 fs-sm text-muted-cx">Your documents are being reviewed. This usually takes 1–2 business days.</p>
+          </div>
+        {% else %}
+          <p class="fs-sm text-muted-cx mb-3">Upload a government-issued photo ID to complete your KYC verification.</p>
+          <form method="POST" action="{{ url_for('kyc_submit') }}" enctype="multipart/form-data">
+            <label class="kyc-upload" for="kycPhotoInput">
+              <div class="upload-icon">📷</div>
+              <p id="kycUploadLabel">Click to upload your photo ID (JPG, PNG, WEBP — max 5MB)</p>
+              <input type="file" name="kyc_photo" id="kycPhotoInput" accept=".jpg,.jpeg,.png,.webp" required>
+            </label>
+            <button type="submit" class="btn-cx btn-primary-cx mt-3">Submit KYC</button>
+          </form>
+        {% endif %}
+
+        {% if kyc and kyc.get('status') == 'rejected' %}
+          <div class="result-box result-rejected mt-3">
+            <strong>✕ KYC Rejected</strong>
+            <p class="mb-0 mt-1 fs-sm">{{ kyc.get('remarks', 'Please resubmit with clearer documents.') }}</p>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- ═══ SEND MONEY TAB ═══ -->
+    <div class="tab-pane fade" id="transfer">
+      <div class="card-cx">
+        <div class="card-title-cx">
+          <span class="icon">💸</span>
+          Send Money
+        </div>
+
+        {% if user.get('kyc_status') != 'verified' %}
+          <div class="result-box">
+            <strong>⚠ KYC Required</strong>
+            <p class="mb-0 mt-1 fs-sm">Complete your KYC verification before transferring money.</p>
+          </div>
+        {% else %}
+          <p class="fs-sm text-muted-cx mb-3">Transfer funds instantly to any Cradix account holder.</p>
+
+          <form method="POST" action="{{ url_for('transfer') }}" id="transferForm"
+                onsubmit="return confirm('Send ₹' + this.amount.value + ' to ' + this.receiver_account.value + '?');">
+
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label-cx">Recipient Account Number</label>
+                <input type="text" name="receiver_account" class="form-control-cx"
+                       placeholder="CRX..." required pattern="[Cc][Rr][Xx][A-Za-z0-9]+">
+                <small>Account numbers start with CRX</small>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label-cx">Amount (₹)</label>
+                <input type="number" name="amount" class="form-control-cx"
+                       min="1" max="10000000" step="0.01" required placeholder="1000">
+              </div>
+            </div>
+
+            <div class="row g-3 mt-1">
+              <div class="col-12">
+                <label class="form-label-cx">Note (optional)</label>
+                <input type="text" name="note" class="form-control-cx"
+                       placeholder="What's this for?" maxlength="100">
+              </div>
+            </div>
+
+            <div class="d-flex align-items-center gap-3 mt-4">
+              <button type="submit" class="btn-cx btn-primary-cx">
+                Send Money →
+              </button>
+              <span class="fs-sm text-muted-cx">Available: ₹{{ "{:,.2f}".format(user.get('user_balance', 0)|float) }}</span>
+            </div>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- ═══ APPLY LOAN TAB ═══ -->
+    <div class="tab-pane fade" id="apply">
+      <div class="card-cx">
+        <div class="card-title-cx">
+          <span class="icon">📋</span>
+          Loan Application
+        </div>
+
+        {% if user.get('kyc_status') != 'verified' %}
+          <div class="result-box">
+            <strong>⚠ KYC Required</strong>
+            <p class="mb-0 mt-1 fs-sm">Complete your KYC verification before applying for a loan.</p>
+          </div>
+        {% else %}
+          <form method="POST" action="{{ url_for('loan_apply') }}" id="loanApplicationForm">
+
+            <div class="form-section-title">Personal Information</div>
+            <div class="row g-3">
+              <div class="col-md-4">
+                <label class="form-label-cx">Age</label>
+                <input type="number" name="age" class="form-control-cx" min="18" max="100" required placeholder="25">
+              </div>
+              <div class="col-md-4">
+                <label class="form-label-cx">Gender</label>
+                <select name="gender" class="form-control-cx" required>
+                  <option value="">Select</option>
+                  <option value="M">Male</option>
+                  <option value="F">Female</option>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label-cx">Migrant Worker</label>
+                <select name="migrant_worker" class="form-control-cx" required>
+                  <option value="0">No</option>
+                  <option value="1">Yes</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="row g-3 mt-1">
+              <div class="col-md-4">
+                <label class="form-label-cx">Owns Car</label>
+                <select name="owns_car" class="form-control-cx" required>
+                  <option value="N">No</option>
+                  <option value="Y">Yes</option>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label-cx">Owns House</label>
+                <select name="owns_house" class="form-control-cx" required>
+                  <option value="N">No</option>
+                  <option value="Y">Yes</option>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label-cx">Occupation</label>
+                <select name="occupation_type" class="form-control-cx" required>
+                  <option value="">Select</option>
+                  <option value="Laborers">Laborers</option>
+                  <option value="Core staff">Core Staff</option>
+                  <option value="Sales staff">Sales Staff</option>
+                  <option value="Managers">Managers</option>
+                  <option value="Drivers">Drivers</option>
+                  <option value="Medicine staff">Medicine Staff</option>
+                  <option value="Cleaning staff">Cleaning Staff</option>
+                  <option value="Cooking staff">Cooking Staff</option>
+                  <option value="Unknown">Other / Unknown</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-section-title">Family Details</div>
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label-cx">Number of Children</label>
+                <input type="number" name="no_of_children" class="form-control-cx" min="0" value="0" required>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label-cx">Total Family Members</label>
+                <input type="number" name="total_family_members" class="form-control-cx" min="1" value="1" required>
+              </div>
+            </div>
+
+            <div class="form-section-title">Financial Details</div>
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label-cx">Annual Income (₹)</label>
+                <input type="number" name="net_yearly_income" class="form-control-cx" min="0" step="0.01" required placeholder="500000">
+              </div>
+              <div class="col-md-6">
+                <label class="form-label-cx">Days Employed</label>
+                <input type="number" name="no_of_days_employed" class="form-control-cx" min="0" required placeholder="1000">
+              </div>
+            </div>
+            <div class="row g-3 mt-1">
+              <div class="col-md-6">
+                <label class="form-label-cx">Annual Debt Payments (₹)</label>
+                <input type="number" name="yearly_debt_payments" class="form-control-cx" min="0" step="0.01" required placeholder="50000">
+              </div>
+              <div class="col-md-6">
+                <label class="form-label-cx">Credit Limit (₹)</label>
+                <input type="number" name="credit_limit" class="form-control-cx" min="0" step="0.01" required placeholder="100000">
+              </div>
+            </div>
+            <div class="row g-3 mt-1">
+              <div class="col-md-4">
+                <label class="form-label-cx">Credit Usage (%)</label>
+                <input type="number" name="credit_limit_used_pct" id="credit_limit_used_pct" class="form-control-cx" min="0" max="100" required placeholder="30">
+              </div>
+              <div class="col-md-4">
+                <label class="form-label-cx">Credit Score (300–900)</label>
+                <input type="number" name="credit_score" id="credit_score" class="form-control-cx" min="300" max="900" required placeholder="750">
+              </div>
+              <div class="col-md-4">
+                <label class="form-label-cx">Previous Defaults</label>
+                <input type="number" name="prev_defaults" class="form-control-cx" min="0" value="0" required>
+              </div>
+            </div>
+            <div class="row g-3 mt-1">
+              <div class="col-md-6">
+                <label class="form-label-cx">Defaults in Last 6 Months</label>
+                <input type="number" name="default_in_last_6months" class="form-control-cx" min="0" value="0" required>
+              </div>
+            </div>
+
+            <div class="form-section-title">Loan Request</div>
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label-cx">Loan Amount (₹)</label>
+                <input type="number" name="loan_amount" id="loan_amount" class="form-control-cx" min="1000" step="any" required placeholder="200000">
+              </div>
+              <div class="col-md-6">
+                <label class="form-label-cx">Tenure (Months)</label>
+                <input type="number" name="tenure_months" class="form-control-cx" min="3" max="360" required placeholder="24">
+              </div>
+            </div>
+
+            <button type="submit" class="btn-cx btn-primary-cx mt-4">
+              Submit Application →
+            </button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- ═══ MY LOANS TAB ═══ -->
+    <div class="tab-pane fade" id="myloans">
+      <div class="card-cx">
+        <div class="card-title-cx">
+          <span class="icon">💳</span>
+          My Loans
+        </div>
+
+        {% if loans|length == 0 %}
+          <p class="text-muted-cx fs-sm">No loan applications yet.</p>
+        {% else %}
+          {% for loan in loans %}
+          {% set ld = loan.get('loan_details', {}) %}
+          {% set mp = loan.get('model_prediction', loan.get('result', {})) %}
+          {% set bd = loan.get('bank_decision', {}) %}
+          {% set ld_status = ld.get('status', 'unknown') %}
+          {% set loan_id_str = loan['_id']|string %}
+          <div class="card-cx">
+
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+              <div>
+                <h6 class="mb-1 fw-700">₹{{ "{:,.2f}".format(ld.get('loan_amount', 0)|float) }}</h6>
+                <span class="fs-xs text-muted-cx">{{ loan.get('created_at', '')|string }}</span>
+              </div>
+              <span class="badge-cx badge-{{ ld_status }}">{{ ld_status|replace('_',' ')|upper }}</span>
+            </div>
+
+            <!-- ── Model Prediction ── -->
+            {% if mp %}
+            <div class="model-prediction-box {% if mp.get('recommendation', mp.get('status','')) in ['approve','approved'] %}model-approve{% else %}model-reject{% endif %}">
+              <div class="model-prediction-header">
+                <span class="model-label">🤖 ML Model Recommendation</span>
+                {% set rec = mp.get('recommendation', mp.get('status', '')) %}
+                <span class="badge-cx {% if rec in ['approve','approved'] %}badge-approved{% else %}badge-rejected{% endif %}">
+                  {{ rec|upper }}
+                </span>
+              </div>
+              {% if rec in ['approve','approved'] and mp.get('message') %}
+                <p class="mb-0 mt-2 fs-sm">{{ mp.get('message') }}</p>
+              {% elif rec in ['reject','rejected'] and mp.get('explanation') %}
+                <p class="mb-0 mt-2 fs-sm">{{ mp.get('explanation') }}</p>
+              {% endif %}
+            </div>
+            {% endif %}
+
+            <!-- ── Bank Decision ── -->
+            {% if ld_status == 'pending_review' %}
+              <div class="result-box">
+                <strong>⏳ Awaiting Bank Decision</strong>
+                <p class="mb-0 mt-1 fs-sm text-muted-cx">Your application is being reviewed by the bank. The final decision will be communicated soon.</p>
+              </div>
+
+            {% elif bd and bd.get('status') == 'approved' and ld_status == 'approved' %}
+              <div class="result-box result-approved mb-3">
+                <strong>✓ Approved by Bank — Awaiting Disbursement</strong>
+                {% if bd.get('remark') %}
+                  <p class="mb-0 mt-1 fs-sm"><strong>Bank's Remark:</strong> {{ bd.get('remark') }}</p>
+                {% endif %}
+              </div>
+
+            {% elif bd and bd.get('status') == 'rejected' %}
+              <div class="result-box result-rejected mb-3">
+                <strong>✕ Rejected by Bank</strong>
+                {% if bd.get('remark') %}
+                  <p class="mb-0 mt-1 fs-sm"><strong>Bank's Remark:</strong> {{ bd.get('remark') }}</p>
+                {% endif %}
+              </div>
+            {% endif %}
+
+            {% if ld_status in ['active', 'overdue'] %}
+              {% set emi_amt = ld.get('emi_amount', 0)|float %}
+              {% set remaining = ld.get('remaining_amount', 0)|float %}
+              {% set emis_paid = ld.get('emis_paid', 0)|int %}
+              {% set tenure = ld.get('tenure_months', 1)|int %}
+
+              {% if bd and bd.get('remark') %}
+              <div class="fs-xs text-muted-cx mb-2"><strong>Bank's Remark:</strong> {{ bd.get('remark') }}</div>
+              {% endif %}
+
+              <div class="row g-2 mb-2">
+                <div class="col-6 col-md-3">
+                  <div class="fs-xs text-muted-cx">EMI</div>
+                  <div class="fw-600">₹{{ "{:,.2f}".format(emi_amt) }}</div>
+                </div>
+                <div class="col-6 col-md-3">
+                  <div class="fs-xs text-muted-cx">Remaining</div>
+                  <div class="fw-600">₹{{ "{:,.2f}".format(remaining) }}</div>
+                </div>
+                <div class="col-6 col-md-3">
+                  <div class="fs-xs text-muted-cx">EMIs Paid</div>
+                  <div class="fw-600">{{ emis_paid }} / {{ tenure }}</div>
+                </div>
+                <div class="col-6 col-md-3">
+                  <div class="fs-xs text-muted-cx">Next Due</div>
+                  <div class="fw-600">
+                    {% if ld.get('next_emi_date') %}
+                      {{ ld['next_emi_date'].strftime('%d %b %Y') }}
+                    {% else %}—{% endif %}
+                  </div>
+                </div>
+              </div>
+
+              {% set pct = ((emis_paid / tenure) * 100)|int if tenure > 0 else 0 %}
+              <div class="progress-cx">
+                <div class="progress-bar-cx {% if pct > 70 %}green{% elif pct > 30 %}amber{% else %}red{% endif %}"></div>
+              </div>
+
+              <div class="d-flex gap-2 mt-3 flex-wrap">
+                <form method="POST" action="{{ url_for('loan_pay_emi') }}">
+                  <input type="hidden" name="loan_id" value="{{ loan['_id'] }}">
+                  <button class="btn-cx btn-success-cx btn-sm-cx">Pay EMI (₹{{ "{:,.2f}".format(emi_amt) }})</button>
+                </form>
+                <form method="POST" action="{{ url_for('loan_pay_full') }}"
+                      onsubmit="return confirm('Pay full remaining ₹{{ "{:,.2f}".format(remaining) }}?');">
+                  <input type="hidden" name="loan_id" value="{{ loan['_id'] }}">
+                  <button class="btn-cx btn-outline-cx btn-sm-cx">Pay Full (₹{{ "{:,.2f}".format(remaining) }})</button>
+                </form>
+                <button type="button" class="btn-cx btn-outline-cx btn-sm-cx" data-bs-toggle="modal" data-bs-target="#loanModal{{ loan_id_str }}">
+                  📄 View Details
+                </button>
+              </div>
+            {% endif %}
+
+            {% if ld_status == 'closed' %}
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div class="result-box result-approved">
+                  <strong>✓ Loan Fully Repaid</strong>
+                </div>
+                <button type="button" class="btn-cx btn-outline-cx btn-sm-cx" data-bs-toggle="modal" data-bs-target="#loanModal{{ loan_id_str }}">
+                  📄 View Details
+                </button>
+              </div>
+            {% endif %}
+
+            {% if ld_status in ['pending_review', 'approved', 'rejected'] %}
+              <div class="mt-3">
+                <button type="button" class="btn-cx btn-outline-cx btn-sm-cx" data-bs-toggle="modal" data-bs-target="#loanModal{{ loan_id_str }}">
+                  📄 View Details
+                </button>
+              </div>
+            {% endif %}
+
+          </div>
+
+          <!-- ═══ LOAN DETAILS MODAL ═══ -->
+          <div class="modal fade" id="loanModal{{ loan_id_str }}" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered modal-lg">
+              <div class="modal-content modal-cx">
+                <div class="modal-header modal-header-cx">
+                  <h5 class="modal-title fw-700">
+                    📄 Loan Details
+                  </h5>
+                  <button type="button" class="btn-modal-close" data-bs-dismiss="modal" aria-label="Close">✕</button>
+                </div>
+                <div class="modal-body modal-body-cx">
+
+                  <!-- Loan Summary -->
+                  <div class="detail-section-title">📄 Loan Summary</div>
+                  <table class="detail-table">
+                    <tbody>
+                      <tr>
+                        <td class="detail-label">Account Number</td>
+                        <td class="detail-value"><code>{{ user.get('account_number', '') }}</code></td>
+                      </tr>
+                      <tr>
+                        <td class="detail-label">Loan Status</td>
+                        <td class="detail-value">
+                          <span class="badge-cx badge-{{ ld_status }}">{{ ld_status|replace('_',' ')|upper }}</span>
+                        </td>
+                      </tr>
+                      {% if bd and bd.get('status') %}
+                      <tr>
+                        <td class="detail-label">Bank Decision</td>
+                        <td class="detail-value">
+                          <span class="badge-cx {% if bd.get('status') == 'approved' %}badge-approved{% else %}badge-rejected{% endif %}">
+                            {{ bd.get('status', '')|upper }}
+                          </span>
+                        </td>
+                      </tr>
+                      {% if bd.get('remark') %}
+                      <tr>
+                        <td class="detail-label">Bank's Remark</td>
+                        <td class="detail-value">{{ bd.get('remark') }}</td>
+                      </tr>
+                      {% endif %}
+                      {% endif %}
+                      <tr>
+                        <td class="detail-label">Loan Amount Requested</td>
+                        <td class="detail-value fw-700">₹{{ "{:,.2f}".format(ld.get('loan_amount', 0)|float) }}</td>
+                      </tr>
+                      <tr>
+                        <td class="detail-label">Sanctioned Amount</td>
+                        <td class="detail-value fw-700">
+                          {% if ld_status in ['approved', 'active', 'overdue', 'closed'] %}
+                            ₹{{ "{:,.2f}".format(ld.get('loan_amount', 0)|float) }}
+                          {% else %}—{% endif %}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td class="detail-label">Model Recommendation</td>
+                        <td class="detail-value">
+                          {% set rec = mp.get('recommendation', mp.get('status', '')) %}
+                          <span class="badge-cx {% if rec in ['approve','approved'] %}badge-approved{% else %}badge-rejected{% endif %}">
+                            {{ rec|upper }}
+                          </span>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td class="detail-label">Approval Probability</td>
+                        <td class="detail-value">
+                          {% set prob = mp.get('probability', 0)|float %}
+                          <span class="fw-700 {% if prob < 0.5 %}text-green{% else %}text-rose{% endif %}">
+                            {{ "%.1f"|format((1 - prob) * 100) }}%
+                          </span>
+                          <span class="fs-xs text-muted-cx">(Default risk: {{ "%.1f"|format(prob * 100) }}%)</span>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td class="detail-label">Applied On</td>
+                        <td class="detail-value">{{ loan.get('created_at', '')|string }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+
+                  <!-- Financial Details -->
+                  <div class="detail-section-title">💰 Financial Details</div>
+                  <table class="detail-table">
+                    <tbody>
+                      <tr>
+                        <td class="detail-label">Interest Rate</td>
+                        <td class="detail-value fw-600">{{ ld.get('interest_rate', 0) }}% per annum</td>
+                      </tr>
+                      <tr>
+                        <td class="detail-label">Loan Tenure</td>
+                        <td class="detail-value fw-600">
+                          {{ ld.get('tenure_months', 0) }} months
+                          {% set t = ld.get('tenure_months', 0)|int %}
+                          {% if t >= 12 %}
+                            <span class="text-muted-cx fs-xs">({{ "%.1f"|format(t / 12) }} years)</span>
+                          {% endif %}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td class="detail-label">EMI Amount</td>
+                        <td class="detail-value fw-700">₹{{ "{:,.2f}".format(ld.get('emi_amount', 0)|float) }}</td>
+                      </tr>
+                      <tr>
+                        <td class="detail-label">Total Payable (Gross)</td>
+                        <td class="detail-value fw-600">₹{{ "{:,.2f}".format(ld.get('total_payable', 0)|float) }}</td>
+                      </tr>
+                      <tr>
+                        <td class="detail-label">Net Disbursed Amount</td>
+                        <td class="detail-value fw-600">
+                          {% if ld_status in ['active', 'overdue', 'closed'] %}
+                            <span>₹{{ "{:,.2f}".format(ld.get('loan_amount', 0)|float) }}</span>
+                          {% else %}—{% endif %}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td class="detail-label">Amount Paid</td>
+                        <td class="detail-value fw-600">
+                          {% set total_pay = ld.get('total_payable', 0)|float %}
+                          {% set remain = ld.get('remaining_amount', 0)|float %}
+                          <span>₹{{ "{:,.2f}".format(total_pay - remain) }}</span>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td class="detail-label">Remaining Amount Due</td>
+                        <td class="detail-value fw-700">
+                          {% if remain > 0 %}
+                            <span>₹{{ "{:,.2f}".format(remain) }}</span>
+                          {% else %}
+                            <span>₹0.00 ✓</span>
+                          {% endif %}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td class="detail-label">EMIs Paid</td>
+                        <td class="detail-value fw-600">{{ ld.get('emis_paid', 0) }} / {{ ld.get('tenure_months', 0) }}</td>
+                      </tr>
+                      {% if ld.get('next_emi_date') %}
+                      <tr>
+                        <td class="detail-label">Next EMI Due</td>
+                        <td class="detail-value fw-600">{{ ld['next_emi_date'].strftime('%d %B %Y') }}</td>
+                      </tr>
+                      {% endif %}
+                      {% if ld.get('disbursed_at') %}
+                      <tr>
+                        <td class="detail-label">Disbursed On</td>
+                        <td class="detail-value">{{ ld['disbursed_at']|string }}</td>
+                      </tr>
+                      {% endif %}
+                    </tbody>
+                  </table>
+
+                </div>
+                <div class="modal-footer modal-footer-cx">
+                  <button type="button" class="btn-cx btn-outline-cx" data-bs-dismiss="modal">Close</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {% endfor %}
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- ═══ TRANSACTIONS TAB ═══ -->
+    <div class="tab-pane fade" id="history">
+      <div class="card-cx">
+        <div class="card-title-cx">
+          <span class="icon">📊</span>
+          Transaction History
+        </div>
+
+        {% if transactions|length == 0 %}
+          <p class="text-muted-cx fs-sm">No transactions yet.</p>
+        {% else %}
+          <div class="table-responsive">
+            <table class="table-cx">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Type</th>
+                  <th>Description</th>
+                  <th>Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for txn in transactions %}
+                <tr>
+                  <td>{{ txn.get('timestamp','')|string }}</td>
+                  <td>
+                    {% set ttype = txn.get('type','') %}
+                    <span class="badge-cx {% if ttype in ['loan_credit','transfer_in'] %}badge-active{% elif ttype == 'emi_payment' %}badge-pending{% elif ttype == 'transfer_out' %}badge-overdue{% else %}badge-closed{% endif %}">
+                      {{ ttype|replace('_',' ')|title }}
+                    </span>
+                  </td>
+                  <td>{{ txn.get('description','') }}</td>
+                  <td>
+                    {% if ttype in ['loan_credit','transfer_in'] %}+{% else %}-{% endif %}₹{{ "{:,.2f}".format(txn.get('amount',0)|float) }}
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- ═══ NOTIFICATIONS TAB ═══ -->
+    <div class="tab-pane fade" id="notifications">
+      <div class="card-cx">
+        <div class="card-title-cx">
+          <span class="icon">🔔</span>
+          Notifications
+        </div>
+
+        {% if notifications|length == 0 %}
+          <p class="text-muted-cx fs-sm">No notifications.</p>
+        {% else %}
+          {% for notif in notifications %}
+          <div class="notif-item {{ notif.get('type','info') }}">
+            {{ notif.get('message','') }}
+            <div class="notif-time">{{ notif.get('created_at','')|string }}</div>
+          </div>
+          {% endfor %}
+        {% endif %}
+      </div>
+    </div>
+
+  </div><!-- /tab-content -->
+</div>
+{% endblock %}

@@ -1,0 +1,23 @@
+Cell 0: import pandas as pd
+Cell 0: import numpy as np
+Cell 20: import matplotlib.pyplot as plt
+Cell 20: import seaborn as sns
+Cell 28: from sklearn.model_selection import train_test_split
+Cell 29: from sklearn.preprocessing import OneHotEncoder, StandardScaler
+Cell 29: from sklearn.compose import ColumnTransformer
+Cell 29: from sklearn.pipeline import Pipeline
+Cell 35: from sklearn.linear_model import LogisticRegression
+Cell 38: from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score, confusion_matrix
+Cell 39: from sklearn.model_selection import cross_val_score
+Cell 41: from sklearn.tree import DecisionTreeClassifier
+Cell 42: from sklearn.model_selection import GridSearchCV
+Cell 45: from sklearn.ensemble import RandomForestClassifier
+Cell 49: from xgboost import XGBClassifier
+Cell 52: import pandas as pd
+Cell 54: from fairlearn.metrics import MetricFrame, selection_rate, true_positive_rate
+Cell 62: from fairlearn.metrics import MetricFrame, selection_rate, true_positive_rate
+Cell 65: import shap
+Cell 76: import numpy as np
+Cell 77: from google import genai
+Cell 80: import numpy as np
+Cell 87: import joblib

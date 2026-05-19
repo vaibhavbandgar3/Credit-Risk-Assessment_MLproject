@@ -1,0 +1,1106 @@
+{% extends "base.html" %}
+{% block title %}Bank Dashboard — Cradix Admin{% endblock %}
+
+{% block navbar %}
+<nav class="navbar navbar-expand-lg navbar-cradix sticky-top">
+  <div class="container">
+    <a href="/" class="brand-logo">
+      <div class="brand-icon">C</div>
+      <div class="brand-text">
+        <span class="brand-name">Cradix</span>
+        <span class="brand-tagline">Admin Console</span>
+      </div>
+    </a>
+    <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navMain">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+    <div class="collapse navbar-collapse" id="navMain">
+      <ul class="navbar-nav ms-auto align-items-center gap-1">
+        <li class="nav-item"><span class="nav-link">⚙ Administrator</span></li>
+        <li class="nav-item"><a class="nav-link" href="{{ url_for('logout') }}">Logout</a></li>
+      </ul>
+    </div>
+  </div>
+</nav>
+{% endblock %}
+
+{% block content %}
+<div class="container dashboard-container">
+
+  <!-- ═══ Bank Stats ═══ -->
+  <div class="row g-3 mb-4">
+    <div class="col-md-3 col-6">
+      <div class="stat-card">
+        <div class="stat-label">Bank Balance</div>
+        <div class="stat-value green">₹{{ "{:,.2f}".format(bank.get('total_balance', 0)|float) }}</div>
+      </div>
+    </div>
+    <div class="col-md-3 col-6">
+      <div class="stat-card">
+        <div class="stat-label">Pending KYC</div>
+        <div class="stat-value amber">{{ pending_kyc|length }}</div>
+      </div>
+    </div>
+    <div class="col-md-3 col-6">
+      <div class="stat-card">
+        <div class="stat-label">Loans to Review</div>
+        <div class="stat-value">{{ pending_review|length }}</div>
+      </div>
+    </div>
+    <div class="col-md-3 col-6">
+      <div class="stat-card">
+        <div class="stat-label">To Disburse</div>
+        <div class="stat-value">{{ approved_loans|length }}</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ Tab Navigation ═══ -->
+  <ul class="nav nav-pills-cx flex-wrap gap-2 mb-4" role="tablist">
+    <li><a class="nav-link active" data-bs-toggle="pill" href="#kycPanel">🔐 KYC Requests</a></li>
+    <li><a class="nav-link" data-bs-toggle="pill" href="#reviewPanel">🧠 Loan Review
+      {% if pending_review|length > 0 %}<span class="badge-notif">{{ pending_review|length }}</span>{% endif %}
+    </a></li>
+    <li><a class="nav-link" data-bs-toggle="pill" href="#disbursePanel">💰 Disbursement</a></li>
+    <li><a class="nav-link" data-bs-toggle="pill" href="#allLoansPanel">📋 All Loans</a></li>
+    <li><a class="nav-link" data-bs-toggle="pill" href="#txnPanel">📊 Transactions</a></li>
+    <li><a class="nav-link" data-bs-toggle="pill" href="#analyticsPanel">📈 Analytics</a></li>
+  </ul>
+
+  <div class="tab-content">
+
+    <!-- ═══ KYC REQUESTS ═══ -->
+    <div class="tab-pane fade show active" id="kycPanel">
+      <div class="card-cx">
+        <div class="card-title-cx">
+          <span class="icon">🔐</span>
+          Pending KYC Verification Requests
+        </div>
+
+        {% if pending_kyc|length == 0 %}
+        <p class="text-muted-cx fs-sm">No pending KYC requests.</p>
+        {% else %}
+        <div class="table-responsive">
+          <table class="table-cx">
+            <thead>
+              <tr>
+                <th>Photo</th>
+                <th>Name</th>
+                <th>Account</th>
+                <th>Submitted</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for kyc in pending_kyc %}
+              <tr>
+                <td>
+                  {% if kyc.get('photo') %}
+                  <img src="{{ url_for('static', filename='uploads/' + kyc['photo']) }}" class="kyc-photo-thumb"
+                    alt="KYC">
+                  {% else %}
+                  <div class="kyc-photo-thumb">
+                    📷</div>
+                  {% endif %}
+                </td>
+                <td class="fw-600">{{ kyc.get('user_name', 'Unknown') }}</td>
+                <td><code>{{ kyc.get('account_number', '') }}</code></td>
+                <td>{{ kyc.get('submitted_at', '')|string }}</td>
+                <td>
+                  <div class="d-flex gap-2">
+                    <form method="POST" action="{{ url_for('admin_kyc_approve') }}">
+                      <input type="hidden" name="kyc_id" value="{{ kyc['_id'] }}">
+                      <button class="btn-cx btn-success-cx btn-sm-cx">✓ Approve</button>
+                    </form>
+                    <form method="POST" action="{{ url_for('admin_kyc_reject') }}"
+                      onsubmit="this.querySelector('[name=remarks]').value = prompt('Rejection reason:') || 'Rejected';">
+                      <input type="hidden" name="kyc_id" value="{{ kyc['_id'] }}">
+                      <input type="hidden" name="remarks" value="">
+                      <button class="btn-cx btn-danger-cx btn-sm-cx">✕ Reject</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- ═══ LOAN REVIEW (NEW) ═══ -->
+    <div class="tab-pane fade" id="reviewPanel">
+      <div class="card-cx">
+        <div class="card-title-cx">
+          <span class="icon">🧠</span>
+          Loans Pending Bank Decision
+        </div>
+
+        {% if pending_review|length == 0 %}
+        <p class="text-muted-cx fs-sm">No loans pending review.</p>
+        {% else %}
+          {% for loan in pending_review %}
+          {% set ld = loan.get('loan_details', {}) %}
+          {% set mp = loan.get('model_prediction', {}) %}
+          <div class="review-card">
+            <!-- Header -->
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+              <div>
+                <h6 class="mb-1 fw-700">{{ loan.get('user_name', 'Unknown') }}</h6>
+                <code>{{ loan.get('account_number', '') }}</code>
+                <span class="fs-xs text-muted-cx">{{ loan.get('created_at', '')|string }}</span>
+              </div>
+              <span class="badge-cx badge-pending_review">PENDING REVIEW</span>
+            </div>
+
+            <!-- Loan Details -->
+            <div class="row g-2 mb-3">
+              <div class="col-6 col-md-3">
+                <div class="fs-xs text-muted-cx">Loan Amount</div>
+                <div class="fw-700">₹{{ "{:,.2f}".format(ld.get('loan_amount', 0)|float) }}</div>
+              </div>
+              <div class="col-6 col-md-3">
+                <div class="fs-xs text-muted-cx">Tenure</div>
+                <div class="fw-600">{{ ld.get('tenure_months', 0) }} months</div>
+              </div>
+              <div class="col-6 col-md-3">
+                <div class="fs-xs text-muted-cx">EMI</div>
+                <div class="fw-600">₹{{ "{:,.2f}".format(ld.get('emi_amount', 0)|float) }}/mo</div>
+              </div>
+              <div class="col-6 col-md-3">
+                <div class="fs-xs text-muted-cx">Total Payable</div>
+                <div class="fw-600">₹{{ "{:,.2f}".format(ld.get('total_payable', 0)|float) }}</div>
+              </div>
+            </div>
+
+            <!-- Model Prediction Box -->
+            <div class="model-prediction-box {% if mp.get('recommendation') == 'approve' %}model-approve{% else %}model-reject{% endif %}">
+              <div class="model-prediction-header">
+                <span class="model-label">🤖 ML Model Recommendation</span>
+                <span class="badge-cx {% if mp.get('recommendation') == 'approve' %}badge-approved{% else %}badge-rejected{% endif %}">
+                  {{ mp.get('recommendation', 'N/A')|upper }}
+                </span>
+              </div>
+              <div class="model-prediction-detail">
+                <span class="fs-xs text-muted-cx">Default Probability:</span>
+                <span class="fw-600">{{ "%.2f"|format((mp.get('probability', 0)|float) * 100) }}%</span>
+              </div>
+              {% if mp.get('recommendation') == 'approve' and mp.get('message') %}
+                <p class="mb-0 mt-2 fs-sm">{{ mp.get('message') }}</p>
+              {% elif mp.get('recommendation') == 'reject' and mp.get('explanation') %}
+                <p class="mb-0 mt-2 fs-sm">{{ mp.get('explanation') }}</p>
+              {% endif %}
+              {% if mp.get('top_features') %}
+                <div class="mt-2 fs-xs text-muted-cx">
+                  Top risk factors: 
+                  {% for f in mp.get('top_features', []) %}
+                    <span class="risk-tag">{{ f.replace('_', ' ').title() }}</span>
+                  {% endfor %}
+                </div>
+              {% endif %}
+            </div>
+
+            <!-- Bank Action -->
+            <div class="bank-action-row">
+              <form method="POST" action="{{ url_for('admin_loan_approve') }}" class="bank-action-form"
+                    onsubmit="var r = prompt('Approval remark (reason for approving):'); if(!r){return false;} this.querySelector('[name=remark]').value = r;">
+                <input type="hidden" name="loan_id" value="{{ loan['_id'] }}">
+                <input type="hidden" name="remark" value="">
+                <button class="btn-cx btn-success-cx">✓ Approve Loan</button>
+              </form>
+              <form method="POST" action="{{ url_for('admin_loan_reject') }}" class="bank-action-form"
+                    onsubmit="var r = prompt('Rejection remark (reason for rejecting):'); if(!r){return false;} this.querySelector('[name=remark]').value = r;">
+                <input type="hidden" name="loan_id" value="{{ loan['_id'] }}">
+                <input type="hidden" name="remark" value="">
+                <button class="btn-cx btn-danger-cx">✕ Reject Loan</button>
+              </form>
+            </div>
+          </div>
+          {% endfor %}
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- ═══ DISBURSEMENT ═══ -->
+    <div class="tab-pane fade" id="disbursePanel">
+      <div class="card-cx">
+        <div class="card-title-cx">
+          <span class="icon">💰</span>
+          Approved Loans — Pending Disbursement
+        </div>
+
+        {% if approved_loans|length == 0 %}
+        <p class="text-muted-cx fs-sm">No loans awaiting disbursement.</p>
+        {% else %}
+        <div class="table-responsive">
+          <table class="table-cx">
+            <thead>
+              <tr>
+                <th>Customer</th>
+                <th>Account</th>
+                <th>Loan Amount</th>
+                <th>Tenure</th>
+                <th>EMI</th>
+                <th>Applied</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for loan in approved_loans %}
+              {% set ld = loan.get('loan_details', {}) %}
+              <tr>
+                <td class="fw-600">{{ loan.get('user_name', 'Unknown') }}</td>
+                <td><code>{{ loan.get('account_number', '') }}</code></td>
+                <td class="fw-600">₹{{ "{:,.2f}".format(ld.get('loan_amount', 0)|float) }}
+                </td>
+                <td>{{ ld.get('tenure_months', 0) }} mo</td>
+                <td>₹{{ "{:,.2f}".format(ld.get('emi_amount', 0)|float) }}</td>
+                <td>{{ loan.get('created_at', '')|string }}</td>
+                <td>
+                  <form method="POST" action="{{ url_for('admin_loan_disburse') }}"
+                    onsubmit="return confirm('Disburse this loan?');">
+                    <input type="hidden" name="loan_id" value="{{ loan['_id'] }}">
+                    <button class="btn-cx btn-success-cx btn-sm-cx">Disburse →</button>
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- ═══ ALL LOANS ═══ -->
+    <div class="tab-pane fade" id="allLoansPanel">
+      <div class="card-cx">
+        <div class="card-title-cx">
+          <span class="icon">📋</span>
+          All Loan Applications
+        </div>
+
+        {% if all_loans|length == 0 %}
+        <p class="text-muted-cx fs-sm">No loan applications.</p>
+        {% else %}
+        <div class="table-responsive">
+          <table class="table-cx">
+            <thead>
+              <tr>
+                <th>Customer</th>
+                <th>Account</th>
+                <th>Amount</th>
+                <th>EMI</th>
+                <th>Model</th>
+                <th>Bank</th>
+                <th>Status</th>
+                <th>Paid</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for loan in all_loans %}
+              {% set ld = loan.get('loan_details', {}) %}
+              {% set mp = loan.get('model_prediction', {}) %}
+              {% set bd = loan.get('bank_decision', {}) %}
+              {% set ld_status = ld.get('status', 'unknown') %}
+              <tr>
+                <td class="fw-600">{{ loan.get('user_name', 'Unknown') }}</td>
+                <td><code>{{ loan.get('account_number', '') }}</code></td>
+                <td>₹{{ "{:,.2f}".format(ld.get('loan_amount', 0)|float) }}</td>
+                <td>₹{{ "{:,.2f}".format(ld.get('emi_amount', 0)|float) }}</td>
+                <td>
+                  {% if mp.get('recommendation') %}
+                  <span class="badge-cx {% if mp.get('recommendation') == 'approve' %}badge-approved{% else %}badge-rejected{% endif %}">
+                    {{ mp.get('recommendation', '')|upper }}
+                  </span>
+                  {% else %}—{% endif %}
+                </td>
+                <td>
+                  {% if bd and bd.get('status') %}
+                  <span class="badge-cx {% if bd.get('status') == 'approved' %}badge-approved{% else %}badge-rejected{% endif %}">
+                    {{ bd.get('status', '')|upper }}
+                  </span>
+                  {% elif ld_status == 'pending_review' %}
+                    <span class="badge-cx badge-pending">PENDING</span>
+                  {% else %}—{% endif %}
+                </td>
+                <td><span class="badge-cx badge-{{ ld_status }}">{{ ld_status|replace('_',' ')|upper }}</span></td>
+                <td>{{ ld.get('emis_paid', 0) }}/{{ ld.get('tenure_months', 0) }}</td>
+                <td>{{ loan.get('created_at', '')|string }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- ═══ TRANSACTIONS ═══ -->
+    <div class="tab-pane fade" id="txnPanel">
+      <div class="card-cx">
+        <div class="card-title-cx">
+          <span class="icon">📊</span>
+          Recent Transactions (All Users)
+        </div>
+
+        {% if recent_txns|length == 0 %}
+        <p class="text-muted-cx fs-sm">No transactions.</p>
+        {% else %}
+        <div class="table-responsive">
+          <table class="table-cx">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Account</th>
+                <th>Type</th>
+                <th>Description</th>
+                <th>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for txn in recent_txns %}
+              <tr>
+                <td>{{ txn.get('timestamp', '')|string }}</td>
+                <td><code>{{ txn.get('account_number', '') }}</code></td>
+                <td>
+                  {% set ttype = txn.get('type', '') %}
+                  <span
+                    class="badge-cx {% if ttype == 'loan_credit' %}badge-active{% elif ttype == 'emi_payment' %}badge-pending{% else %}badge-closed{% endif %}">
+                    {{ ttype|replace('_',' ')|title }}
+                  </span>
+                </td>
+                <td>{{ txn.get('description', '') }}</td>
+                <td>₹{{ "{:,.2f}".format(txn.get('amount', 0)|float) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- ═══ ANALYTICS TAB ═══ -->
+    <div class="tab-pane fade" id="analyticsPanel">
+
+      <!-- ── Section: KPI Overview ──────────────────────────── -->
+      <div class="analytics-section-header">
+        <h5 class="analytics-section-title">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          Key Performance Indicators
+        </h5>
+      </div>
+
+      <div class="row g-3 mb-4">
+        <div class="col-lg-3 col-md-4 col-6">
+          <div class="kpi-card">
+            <div class="kpi-icon kpi-cyan"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
+            <div class="kpi-body">
+              <div class="kpi-label">Total Users</div>
+              <div class="kpi-value">{{ analytics.total_users }}</div>
+              <div class="kpi-sub">{{ analytics.verified_kyc }} KYC verified</div>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-3 col-md-4 col-6">
+          <div class="kpi-card">
+            <div class="kpi-icon kpi-emerald"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div>
+            <div class="kpi-body">
+              <div class="kpi-label">Approval Rate</div>
+              <div class="kpi-value">{{ analytics.approval_rate }}%</div>
+              <div class="kpi-sub">{{ analytics.bank_approved }}/{{ analytics.total_decided }} approved</div>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-3 col-md-4 col-6">
+          <div class="kpi-card">
+            <div class="kpi-icon kpi-violet"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg></div>
+            <div class="kpi-body">
+              <div class="kpi-label">Model Accuracy</div>
+              <div class="kpi-value">{{ analytics.model_accuracy }}%</div>
+              <div class="kpi-sub">ML–Bank agreement</div>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-3 col-md-4 col-6">
+          <div class="kpi-card">
+            <div class="kpi-icon kpi-rose"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+            <div class="kpi-body">
+              <div class="kpi-label">Avg. Default Risk</div>
+              <div class="kpi-value">{{ analytics.avg_risk }}%</div>
+              <div class="kpi-sub">Across all applicants</div>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-3 col-md-4 col-6">
+          <div class="kpi-card">
+            <div class="kpi-icon kpi-amber"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
+            <div class="kpi-body">
+              <div class="kpi-label">Total Disbursed</div>
+              <div class="kpi-value">₹{{ "{:,.0f}".format(analytics.total_disbursed) }}</div>
+              <div class="kpi-sub">{{ analytics.total_loans }} total applications</div>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-3 col-md-4 col-6">
+          <div class="kpi-card">
+            <div class="kpi-icon kpi-emerald"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></div>
+            <div class="kpi-body">
+              <div class="kpi-label">Recovery Ratio</div>
+              <div class="kpi-value">{{ analytics.recovery_ratio }}%</div>
+              <div class="kpi-sub">₹{{ "{:,.0f}".format(analytics.total_recovered) }} recovered</div>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-3 col-md-4 col-6">
+          <div class="kpi-card">
+            <div class="kpi-icon kpi-cyan"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
+            <div class="kpi-body">
+              <div class="kpi-label">Active Exposure</div>
+              <div class="kpi-value">₹{{ "{:,.0f}".format(analytics.active_exposure) }}</div>
+              <div class="kpi-sub">Outstanding balance</div>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-3 col-md-4 col-6">
+          <div class="kpi-card">
+            <div class="kpi-icon kpi-violet"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg></div>
+            <div class="kpi-body">
+              <div class="kpi-label">Avg. Loan Size</div>
+              <div class="kpi-value">₹{{ "{:,.0f}".format(analytics.avg_loan_amount) }}</div>
+              <div class="kpi-sub">{{ analytics.total_transactions }} transactions</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Section: Loan Pipeline ─────────────────────────── -->
+      <div class="analytics-section-header">
+        <h5 class="analytics-section-title">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          Loan Pipeline &amp; Trends
+        </h5>
+      </div>
+
+      <!-- Monthly Trends (Full Width) -->
+      <div class="row g-4 mb-4">
+        <div class="col-12">
+          <div class="card-cx">
+            <div class="card-title-cx">
+              <span class="icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span>
+              Monthly Loan Pipeline
+              <span class="chart-subtitle">Applications · Approvals · Rejections — Last 6 Months</span>
+            </div>
+            <div><canvas id="chartMonthlyTrends"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Loan Status + Model vs Bank -->
+      <div class="row g-4 mb-4">
+        <div class="col-md-6">
+          <div class="card-cx">
+            <div class="card-title-cx">
+              <span class="icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg></span>
+              Loan Status Distribution
+            </div>
+            <div><canvas id="chartLoanStatus"></canvas></div>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="card-cx">
+            <div class="card-title-cx">
+              <span class="icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg></span>
+              Model vs Bank — Confusion Matrix
+              <span class="chart-subtitle">ML recommendation vs final bank decision</span>
+            </div>
+            <div><canvas id="chartDecisions"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Section: Risk & Model Insights ──────────────────── -->
+      <div class="analytics-section-header">
+        <h5 class="analytics-section-title">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          Risk Analysis &amp; Model Performance
+        </h5>
+      </div>
+
+      <div class="row g-4 mb-4">
+        <div class="col-md-6">
+          <div class="card-cx">
+            <div class="card-title-cx">
+              <span class="icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+              Default Risk Distribution
+              <span class="chart-subtitle">Applicants by predicted default probability</span>
+            </div>
+            <div><canvas id="chartRisk"></canvas></div>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="card-cx">
+            <div class="card-title-cx">
+              <span class="icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg></span>
+              Top Risk Factors
+              <span class="chart-subtitle">Most cited risk features across rejected loans</span>
+            </div>
+            <div><canvas id="chartFeatureImportance"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Section: Financial Analytics ─────────────────────── -->
+      <div class="analytics-section-header">
+        <h5 class="analytics-section-title">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+          Financial Analytics
+        </h5>
+      </div>
+
+      <div class="row g-4 mb-4">
+        <div class="col-md-6">
+          <div class="card-cx">
+            <div class="card-title-cx">
+              <span class="icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg></span>
+              Loan Amount Distribution
+              <span class="chart-subtitle">Applicants segmented by requested loan range</span>
+            </div>
+            <div><canvas id="chartLoanAmtDist"></canvas></div>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="card-cx">
+            <div class="card-title-cx">
+              <span class="icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span>
+              Transaction Breakdown
+              <span class="chart-subtitle">Distribution by transaction type</span>
+            </div>
+            <div><canvas id="chartTxnType"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Transaction Volume Timeline + Loan Volume -->
+      <div class="row g-4 mb-4">
+        <div class="col-md-7">
+          <div class="card-cx">
+            <div class="card-title-cx">
+              <span class="icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></span>
+              Transaction Volume Timeline
+              <span class="chart-subtitle">Daily volume over last 30 days</span>
+            </div>
+            <div><canvas id="chartTxnTimeline"></canvas></div>
+          </div>
+        </div>
+        <div class="col-md-5">
+          <div class="card-cx">
+            <div class="card-title-cx">
+              <span class="icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span>
+              Loan Volume by Status
+            </div>
+            <div><canvas id="chartLoanAmounts"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+  </div><!-- /tab-content -->
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  /* ── Global Chart Config ─────────────────────────────── */
+  const fontFamily = "'Inter', 'Roboto', -apple-system, BlinkMacSystemFont, sans-serif";
+  const gridColor = '#E5E7EB';
+  const tickColor = '#9AA5B1';
+  const borderBg = '#FFFFFF';
+
+  Chart.defaults.color = tickColor;
+  Chart.defaults.font.family = fontFamily;
+  Chart.defaults.font.size = 11;
+  Chart.defaults.font.weight = 500;
+
+  const STATUS_COLORS = {
+    'pending_review': '#ED6C02',
+    'approved':       '#2E7D32',
+    'active':         '#1565C0',
+    'overdue':        '#D32F2F',
+    'rejected':       '#D32F2F',
+    'closed':         '#9AA5B1',
+    'unknown':        '#CBD5E1'
+  };
+
+  const tooltipStyle = {
+    backgroundColor: '#1A1A1A',
+    titleColor: '#FFFFFF',
+    bodyColor: '#E5E7EB',
+    borderColor: '#374151',
+    borderWidth: 1,
+    cornerRadius: 4,
+    padding: 10,
+    titleFont: { size: 12, weight: 600, family: fontFamily },
+    bodyFont: { size: 11, weight: 400, family: fontFamily },
+    displayColors: true,
+    boxPadding: 4
+  };
+
+  const legendStyle = {
+    position: 'bottom',
+    labels: {
+      padding: 16,
+      usePointStyle: true,
+      pointStyleWidth: 8,
+      font: { size: 11, weight: 500, family: fontFamily },
+      color: '#6B7280'
+    }
+  };
+
+
+  /* ── 1. Monthly Loan Pipeline (Line/Area) ────────────── */
+  const trends = JSON.parse('{{ analytics.monthly_trends | safe }}');
+  const trendCtx = document.getElementById('chartMonthlyTrends').getContext('2d');
+
+  const appliedGrad = trendCtx.createLinearGradient(0, 0, 0, 300);
+  appliedGrad.addColorStop(0, 'rgba(10,37,64,0.10)');
+  appliedGrad.addColorStop(1, 'rgba(10,37,64,0.01)');
+
+  const approvedGrad = trendCtx.createLinearGradient(0, 0, 0, 300);
+  approvedGrad.addColorStop(0, 'rgba(46,125,50,0.10)');
+  approvedGrad.addColorStop(1, 'rgba(46,125,50,0.01)');
+
+  new Chart(trendCtx, {
+    type: 'line',
+    data: {
+      labels: trends.labels,
+      datasets: [
+        {
+          label: 'Applied',
+          data: trends.applied,
+          borderColor: '#0A2540',
+          backgroundColor: appliedGrad,
+          fill: true,
+          tension: 0.35,
+          borderWidth: 2,
+          pointRadius: 4,
+          pointHoverRadius: 6,
+          pointBackgroundColor: '#0A2540',
+          pointBorderColor: borderBg,
+          pointBorderWidth: 2
+        },
+        {
+          label: 'Approved',
+          data: trends.approved,
+          borderColor: '#2E7D32',
+          backgroundColor: approvedGrad,
+          fill: true,
+          tension: 0.35,
+          borderWidth: 2,
+          pointRadius: 4,
+          pointHoverRadius: 6,
+          pointBackgroundColor: '#2E7D32',
+          pointBorderColor: borderBg,
+          pointBorderWidth: 2
+        },
+        {
+          label: 'Rejected',
+          data: trends.rejected,
+          borderColor: '#D32F2F',
+          backgroundColor: 'transparent',
+          fill: false,
+          tension: 0.35,
+          borderWidth: 2,
+          borderDash: [6, 3],
+          pointRadius: 3,
+          pointHoverRadius: 5,
+          pointBackgroundColor: '#D32F2F',
+          pointBorderColor: borderBg,
+          pointBorderWidth: 2
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      scales: {
+        x: { grid: { display: false }, border: { display: false },
+             ticks: { font: { size: 11, weight: 600 } } },
+        y: { beginAtZero: true, grid: { color: gridColor }, border: { display: false },
+             ticks: { stepSize: 1, font: { size: 10 } } }
+      },
+      plugins: {
+        legend: legendStyle,
+        tooltip: { ...tooltipStyle, mode: 'index', intersect: false }
+      }
+    }
+  });
+
+  /* ── 2. Loan Status (Doughnut) ───────────────────────── */
+  const statusData = JSON.parse('{{ analytics.status_counts | safe }}');
+  const statusLabels = Object.keys(statusData).map(s =>
+    s.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+  );
+
+  new Chart(document.getElementById('chartLoanStatus'), {
+    type: 'doughnut',
+    data: {
+      labels: statusLabels,
+      datasets: [{
+        data: Object.values(statusData),
+        backgroundColor: Object.keys(statusData).map(s => STATUS_COLORS[s] || 'rgba(99,102,241,0.8)'),
+        borderColor: borderBg,
+        borderWidth: 2,
+        hoverOffset: 8,
+        hoverBorderWidth: 0
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: '70%',
+      spacing: 2,
+      plugins: {
+        legend: legendStyle,
+        tooltip: { ...tooltipStyle,
+          callbacks: {
+            label: ctx => {
+              const total = ctx.dataset.data.reduce((a,b) => a+b, 0);
+              const pct = total > 0 ? ((ctx.parsed / total) * 100).toFixed(1) : 0;
+              return ` ${ctx.label}: ${ctx.parsed}  (${pct}%)`;
+            }
+          }
+        }
+      }
+    }
+  });
+
+  /* ── 3. Model vs Bank — Confusion Matrix (Grouped Bar) ─ */
+  const dm = JSON.parse('{{ analytics.decision_matrix | safe }}');
+  new Chart(document.getElementById('chartDecisions'), {
+    type: 'bar',
+    data: {
+      labels: ['ML → Approve', 'ML → Reject'],
+      datasets: [
+        {
+          label: 'Bank Approved',
+          data: [dm.model_approve_bank_approve, dm.model_reject_bank_approve],
+          backgroundColor: '#2E7D32',
+          hoverBackgroundColor: '#1B5E20',
+          borderRadius: 4,
+          borderSkipped: false,
+          barPercentage: 0.5,
+          categoryPercentage: 0.65
+        },
+        {
+          label: 'Bank Rejected',
+          data: [dm.model_approve_bank_reject, dm.model_reject_bank_reject],
+          backgroundColor: '#D32F2F',
+          hoverBackgroundColor: '#B71C1C',
+          borderRadius: 4,
+          borderSkipped: false,
+          barPercentage: 0.5,
+          categoryPercentage: 0.65
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: { grid: { display: false }, border: { display: false },
+             ticks: { font: { size: 11, weight: 600 } } },
+        y: { beginAtZero: true, grid: { color: gridColor }, border: { display: false },
+             ticks: { stepSize: 1, font: { size: 10 } } }
+      },
+      plugins: {
+        legend: legendStyle,
+        tooltip: tooltipStyle
+      }
+    }
+  });
+
+  /* ── 4. Risk Distribution (Gradient Bar) ─────────────── */
+  const riskData = JSON.parse('{{ analytics.risk_buckets | safe }}');
+  const riskGradientColors = [
+    '#2E7D32',
+    '#4F6D8A',
+    '#ED6C02',
+    '#E65100',
+    '#D32F2F'
+  ];
+
+  new Chart(document.getElementById('chartRisk'), {
+    type: 'bar',
+    data: {
+      labels: Object.keys(riskData),
+      datasets: [{
+        label: 'Applicants',
+        data: Object.values(riskData),
+        backgroundColor: riskGradientColors,
+        hoverBackgroundColor: riskGradientColors,
+        borderRadius: 4,
+        borderSkipped: false,
+        barPercentage: 0.6
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: { grid: { display: false }, border: { display: false },
+             title: { display: true, text: 'Default Probability Range', color: tickColor,
+                      font: { size: 10, weight: 600, family: fontFamily } } },
+        y: { beginAtZero: true, grid: { color: gridColor }, border: { display: false },
+             ticks: { stepSize: 1, font: { size: 10 } },
+             title: { display: true, text: 'Applicants', color: tickColor,
+                      font: { size: 10, weight: 600, family: fontFamily } } }
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: tooltipStyle
+      }
+    }
+  });
+
+  /* ── 5. Feature Importance (Horizontal Bar) ──────────── */
+  const featureData = JSON.parse('{{ analytics.feature_importance | safe }}');
+  const featureColors = [
+    '#D32F2F', '#E65100', '#ED6C02',
+    '#F9A825', '#4F6D8A', '#0A2540',
+    '#1F3A5F', '#9AA5B1'
+  ];
+
+  if (featureData.labels.length > 0) {
+    new Chart(document.getElementById('chartFeatureImportance'), {
+      type: 'bar',
+      data: {
+        labels: featureData.labels,
+        datasets: [{
+          label: 'Frequency',
+          data: featureData.values,
+          backgroundColor: featureColors.slice(0, featureData.labels.length),
+          hoverBackgroundColor: featureColors.slice(0, featureData.labels.length),
+          borderRadius: 4,
+          borderSkipped: false,
+          barPercentage: 0.6
+        }]
+      },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          x: { beginAtZero: true, grid: { color: gridColor }, border: { display: false },
+               ticks: { stepSize: 1, font: { size: 10 } },
+               title: { display: true, text: 'Times Flagged', color: tickColor,
+                        font: { size: 10, weight: 600, family: fontFamily } } },
+          y: { grid: { display: false }, border: { display: false },
+               ticks: { font: { size: 11, weight: 600 } } }
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: tooltipStyle
+        }
+      }
+    });
+  } else {
+    document.getElementById('chartFeatureImportance').parentElement.innerHTML =
+      '<div>No risk factors flagged yet</div>';
+  }
+
+  /* ── 6. Loan Amount Distribution (Bar) ───────────────── */
+  const loanAmtData = JSON.parse('{{ analytics.loan_amt_buckets | safe }}');
+  const loanAmtColors = [
+    '#2E7D32',
+    '#4F6D8A',
+    '#0A2540',
+    '#1F3A5F',
+    '#ED6C02'
+  ];
+
+  new Chart(document.getElementById('chartLoanAmtDist'), {
+    type: 'bar',
+    data: {
+      labels: Object.keys(loanAmtData),
+      datasets: [{
+        label: 'Applications',
+        data: Object.values(loanAmtData),
+        backgroundColor: loanAmtColors,
+        hoverBackgroundColor: loanAmtColors,
+        borderRadius: 4,
+        borderSkipped: false,
+        barPercentage: 0.55
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: { grid: { display: false }, border: { display: false },
+             title: { display: true, text: 'Loan Amount Range', color: tickColor,
+                      font: { size: 10, weight: 600, family: fontFamily } } },
+        y: { beginAtZero: true, grid: { color: gridColor }, border: { display: false },
+             ticks: { stepSize: 1, font: { size: 10 } } }
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: tooltipStyle
+      }
+    }
+  });
+
+  /* ── 7. Transaction Breakdown (Doughnut) ─────────────── */
+  const txnData = JSON.parse('{{ analytics.txn_type_counts | safe }}');
+  const TXN_COLORS = {
+    'loan_credit':  '#1565C0',
+    'emi_payment':  '#ED6C02',
+    'loan_closure': '#2E7D32',
+    'transfer_out': '#D32F2F',
+    'transfer_in':  '#0A2540'
+  };
+
+  new Chart(document.getElementById('chartTxnType'), {
+    type: 'doughnut',
+    data: {
+      labels: Object.keys(txnData).map(s =>
+        s.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+      ),
+      datasets: [{
+        data: Object.values(txnData),
+        backgroundColor: Object.keys(txnData).map(s => TXN_COLORS[s] || 'rgba(139,92,246,0.8)'),
+        borderColor: borderBg,
+        borderWidth: 2,
+        hoverOffset: 8,
+        hoverBorderWidth: 0
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: '70%',
+      spacing: 2,
+      plugins: {
+        legend: legendStyle,
+        tooltip: { ...tooltipStyle,
+          callbacks: {
+            label: ctx => {
+              const total = ctx.dataset.data.reduce((a,b) => a+b, 0);
+              const pct = total > 0 ? ((ctx.parsed / total) * 100).toFixed(1) : 0;
+              return ` ${ctx.label}: ${ctx.parsed}  (${pct}%)`;
+            }
+          }
+        }
+      }
+    }
+  });
+
+  /* ── 8. Transaction Volume Timeline (Line) ───────────── */
+  const txnTimeline = JSON.parse('{{ analytics.txn_timeline | safe }}');
+  const tlLabels = Object.keys(txnTimeline);
+  const tlValues = Object.values(txnTimeline);
+
+  if (tlLabels.length > 0) {
+    const tlCtx = document.getElementById('chartTxnTimeline').getContext('2d');
+    const tlGrad = tlCtx.createLinearGradient(0, 0, 0, 280);
+    tlGrad.addColorStop(0, 'rgba(10,37,64,0.10)');
+    tlGrad.addColorStop(1, 'rgba(10,37,64,0.01)');
+
+    new Chart(tlCtx, {
+      type: 'line',
+      data: {
+        labels: tlLabels,
+        datasets: [{
+          label: 'Volume (₹)',
+          data: tlValues,
+          borderColor: '#0A2540',
+          backgroundColor: tlGrad,
+          fill: true,
+          tension: 0.35,
+          borderWidth: 2,
+          pointRadius: 3,
+          pointHoverRadius: 5,
+          pointBackgroundColor: '#0A2540',
+          pointBorderColor: borderBg,
+          pointBorderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        scales: {
+          x: { grid: { display: false }, border: { display: false },
+               ticks: { maxRotation: 45, font: { size: 9 } } },
+          y: { beginAtZero: true, grid: { color: gridColor }, border: { display: false },
+               ticks: { callback: v => '\u20b9' + v.toLocaleString('en-IN'),
+                        font: { size: 10 } } }
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: { ...tooltipStyle,
+            callbacks: {
+              label: ctx => '  \u20b9' + ctx.parsed.y.toLocaleString('en-IN', { minimumFractionDigits: 2 })
+            }
+          }
+        }
+      }
+    });
+  } else {
+    document.getElementById('chartTxnTimeline').parentElement.innerHTML =
+      '<div>No recent transactions</div>';
+  }
+
+  /* ── 9. Loan Volume by Status (Horizontal Bar) ───────── */
+  const amtData = JSON.parse('{{ analytics.status_amounts | safe }}');
+  const amtLabels = Object.keys(amtData).map(s =>
+    s.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+  );
+
+  new Chart(document.getElementById('chartLoanAmounts'), {
+    type: 'bar',
+    data: {
+      labels: amtLabels,
+      datasets: [{
+        label: 'Total Volume',
+        data: Object.values(amtData),
+        backgroundColor: Object.keys(amtData).map(s => STATUS_COLORS[s] || 'rgba(99,102,241,0.8)'),
+        hoverBackgroundColor: Object.keys(amtData).map(s =>
+          (STATUS_COLORS[s] || 'rgba(99,102,241,0.8)').replace(/[\d.]+\)$/, '0.95)')
+        ),
+        borderRadius: 6,
+        borderSkipped: false,
+        barPercentage: 0.55
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        x: { beginAtZero: true, grid: { color: gridColor }, border: { display: false },
+             ticks: { callback: v => '\u20b9' + v.toLocaleString('en-IN'),
+                      font: { size: 10 } } },
+        y: { grid: { display: false }, border: { display: false },
+             ticks: { font: { size: 11, weight: 500 } } }
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: { ...tooltipStyle,
+          callbacks: {
+            label: ctx => '  \u20b9' + ctx.parsed.x.toLocaleString('en-IN', { minimumFractionDigits: 2 })
+          }
+        }
+      }
+    }
+  });
+});
+</script>
+{% endblock %}
