@@ -1,4 +1,4 @@
-customer_id,name,age,gender,owns_car,owns_house,no_of_children,net_yearly_income,no_of_days_employed,occupation_type,total_family_members,migrant_worker,yearly_debt_payments,credit_limit,credit_limit_used(%),credit_score,prev_defaults,default_in_last_6months
+customer_id,name,age,gender,owns_car,owns_house,num_children,annual_income,days_employed,occupation,family_size,is_migrant_worker,annual_debt_payments,credit_limit,credit_used_pct,credit_score,past_defaults,defaults_last_6m
 CST_142525,Siva,52,F,Y,N,0.0,232640.53,998.0,Unknown,2.0,0.0,14406.73,26524.4,4,779.0,0,0
 CST_129215,Scott,48,F,N,N,1.0,284396.79,1338.0,Unknown,3.0,0.0,57479.99,68998.72,70,806.0,0,0
 CST_138443,Victoria,50,F,N,N,1.0,149419.28,1210.0,Unknown,3.0,0.0,21611.01,25187.8,71,528.0,2,0
